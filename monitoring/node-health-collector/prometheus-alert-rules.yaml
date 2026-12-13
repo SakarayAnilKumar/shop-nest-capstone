@@ -1,0 +1,54 @@
+serverFiles:
+  alerting_rules.yml:
+    groups:
+    - name: shopnest-node-alerts
+      rules:
+      - alert: NodeCPUCritical
+        expr: shopnest_node_cpu_utilization_percent > 90
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Node CPU utilization is critical"
+          description: "Node {{ $labels.node }} CPU utilization is above 90%."
+
+      - alert: NodeMemoryCritical
+        expr: shopnest_node_memory_utilization_percent > 95
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Node memory utilization is critical"
+          description: "Node {{ $labels.node }} memory utilization is above 95%."
+
+      - alert: NodeNotReady
+        expr: shopnest_node_ready == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Kubernetes node is not ready"
+          description: "Node {{ $labels.node }} is reporting NotReady."
+
+    - name: shopnest-pod-alerts
+      rules:
+      - alert: PodNotReady
+        expr: |
+          (shopnest_pod_ready == 0)
+          and on(namespace, pod)
+          (shopnest_pod_phase{phase=~"Pending|Running"} == 1)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Pod is not ready"
+          description: "Pod {{ $labels.namespace }}/{{ $labels.pod }} is not ready."
+
+      - alert: PodFailed
+        expr: shopnest_pod_phase{phase="Failed"} == 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Pod has failed"
+          description: "Pod {{ $labels.namespace }}/{{ $labels.pod }} has entered Failed phase."

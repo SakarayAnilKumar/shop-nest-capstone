@@ -1,0 +1,8 @@
+scrapeConfigs:
+  node-health-collector:
+    enabled: true
+    job_name: node-health-collector
+    scrape_interval: 15s
+    static_configs:
+    - targets:
+      - node-health-collector.monitoring.svc.cluster.local:8081

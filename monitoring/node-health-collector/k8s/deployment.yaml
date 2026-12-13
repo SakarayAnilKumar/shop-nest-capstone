@@ -1,0 +1,33 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: node-health-collector
+  namespace: monitoring
+  labels:
+    app: node-health-collector
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: node-health-collector
+  template:
+    metadata:
+      labels:
+        app: node-health-collector
+    spec:
+      serviceAccountName: node-health-collector
+      containers:
+      - name: node-health-collector
+        image: shop-nest/node-health-collector:v2
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: metrics
+          containerPort: 8081
+          protocol: TCP
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
