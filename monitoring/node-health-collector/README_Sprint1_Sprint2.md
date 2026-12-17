@@ -1374,3 +1374,295 @@ The next development milestone is **Sprint 3 --- Automated Pod
 Self-Healing**, where the project will begin taking controlled
 corrective actions instead of only detecting and reporting unhealthy
 conditions.
+
+
+---
+
+# 11. Restart and recovery runbook (Windows + Kind)
+
+Use this checklist after restarting Windows or Docker Desktop. The Kubernetes resources installed in the existing Kind cluster normally remain in the cluster; you usually do **not** need to reinstall Prometheus, Grafana, Alertmanager, Metrics Server, or the collector.
+
+> Important: Start Docker Desktop before running the Kubernetes commands. Do not create a new Kind cluster unless the existing `shop-nest` cluster is genuinely missing and you intentionally want to rebuild it.
+
+## 11.1 Start Docker Desktop
+
+1. Open Docker Desktop from the Windows Start menu.
+2. Wait until Docker Desktop reports that its engine is running.
+3. Open PowerShell.
+
+Verify Docker:
+
+```powershell
+docker info
+```
+
+If this command fails, Docker Desktop is not ready. Resolve that first.
+
+## 11.2 Go to the project directory
+
+```powershell
+cd C:\Users\sakar\OneDrive\Desktop\Capstoneproject\shop-nest-capstone\monitoring\node-health-collector
+```
+
+## 11.3 Confirm the existing Kind cluster
+
+```powershell
+kind get clusters
+```
+
+Expected cluster:
+
+```text
+shop-nest
+```
+
+If it exists, select its kubectl context:
+
+```powershell
+kubectl config use-context kind-shop-nest
+kubectl config current-context
+```
+
+Expected context:
+
+```text
+kind-shop-nest
+```
+
+If `shop-nest` is not listed, stop here and investigate before creating another cluster. Recreating it produces a fresh cluster and does not automatically restore the resources and data from the previous cluster.
+
+## 11.4 Wait for the Kubernetes nodes
+
+```powershell
+kubectl get nodes -o wide
+```
+
+Expected node names:
+
+```text
+shop-nest-control-plane
+shop-nest-worker
+shop-nest-worker2
+```
+
+All nodes should eventually show `Ready`.
+
+If they are still starting, wait a short time and run the command again:
+
+```powershell
+kubectl get nodes
+```
+
+If a node remains NotReady, inspect it:
+
+```powershell
+kubectl describe nodes
+```
+
+## 11.5 Check Metrics Server
+
+```powershell
+kubectl get deployment metrics-server -n kube-system
+kubectl get apiservices v1beta1.metrics.k8s.io
+```
+
+The Metrics API should show `Available=True`.
+
+Then test:
+
+```powershell
+kubectl top nodes
+kubectl top pods -A
+```
+
+If metrics are temporarily unavailable immediately after startup, wait briefly and retry. If the issue persists, inspect Metrics Server:
+
+```powershell
+kubectl get pods -n kube-system | Select-String metrics-server
+kubectl logs deployment/metrics-server -n kube-system --tail=100
+```
+
+The local Kind setup previously used `--kubelet-insecure-tls` to work around Kind kubelet certificate verification. This is a local-development workaround only; do not copy it into a production cluster.
+
+## 11.6 Check the monitoring namespace
+
+```powershell
+kubectl get namespace monitoring
+kubectl get pods -n monitoring
+kubectl get deployments -n monitoring
+kubectl get services -n monitoring
+```
+
+Wait for the main deployments to become ready:
+
+```powershell
+kubectl rollout status deployment/node-health-collector -n monitoring --timeout=180s
+kubectl rollout status deployment/prometheus-server -n monitoring --timeout=180s
+kubectl rollout status deployment/grafana -n monitoring --timeout=180s
+```
+
+Alertmanager is deployed as a StatefulSet in this installation. Check it with:
+
+```powershell
+kubectl get statefulset -n monitoring
+kubectl get pods -n monitoring | Select-String alertmanager
+```
+
+If any Pod is not Running/Ready, inspect its details and logs rather than reinstalling the Helm release immediately:
+
+```powershell
+kubectl describe pod <pod-name> -n monitoring
+kubectl logs <pod-name> -n monitoring --all-containers=true --tail=100
+```
+
+Replace `<pod-name>` with the actual Pod name from `kubectl get pods`.
+
+## 11.7 Verify the collector endpoint
+
+Check the collector:
+
+```powershell
+kubectl get deployment node-health-collector -n monitoring
+kubectl get service node-health-collector -n monitoring
+kubectl logs deployment/node-health-collector -n monitoring --tail=100
+```
+
+Start a port-forward in its own PowerShell window:
+
+```powershell
+kubectl port-forward -n monitoring svc/node-health-collector 8082:8081
+```
+
+Keep this window open. In another PowerShell window, run:
+
+```powershell
+Invoke-WebRequest http://localhost:8082/metrics
+```
+
+A successful response should contain Prometheus-formatted metrics, including the `shopnest_...` metric families.
+
+## 11.8 Reopen Prometheus
+
+In a separate PowerShell window:
+
+```powershell
+kubectl port-forward -n monitoring svc/prometheus-server 9090:80
+```
+
+Keep the window open and visit:
+
+- Prometheus home: `http://localhost:9090`
+- Targets: `http://localhost:9090/targets`
+- Rules: `http://localhost:9090/rules`
+- Alerts: `http://localhost:9090/alerts`
+
+On Targets, verify that the `node-health-collector` job is `UP`.
+
+On Rules, verify that the node and pod alert groups and five intended alert rules are loaded.
+
+## 11.9 Reopen Grafana
+
+In another PowerShell window:
+
+```powershell
+kubectl port-forward -n monitoring svc/grafana 3000:80
+```
+
+Visit:
+
+```text
+http://localhost:3000
+```
+
+Open the saved dashboard:
+
+```text
+ShopNest Kubernetes Cluster Health
+```
+
+If Grafana asks you to log in, use the admin credentials configured during installation. If the password is not available locally, retrieve it from the Kubernetes Secret:
+
+```powershell
+$encoded = kubectl get secret grafana -n monitoring -o jsonpath="{.data.admin-password}"
+$password = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($encoded))
+Write-Host $password
+```
+
+Do not commit the password or place it in the README.
+
+## 11.10 Reopen Alertmanager
+
+In another PowerShell window:
+
+```powershell
+kubectl port-forward -n monitoring svc/prometheus-alertmanager 9093:9093
+```
+
+Visit:
+
+```text
+http://localhost:9093
+```
+
+It is normal for Alertmanager to show no alert groups when no alert is firing.
+
+## 11.11 Quick health check after restart
+
+Run these commands from the project directory:
+
+```powershell
+kubectl config current-context
+kubectl get nodes
+kubectl get pods -n monitoring
+kubectl top nodes
+kubectl top pods -A
+```
+
+Then confirm:
+
+1. The three Kind nodes are `Ready`.
+2. The collector, Prometheus, Grafana, and Alertmanager Pods are Ready.
+3. Metrics Server is available and `kubectl top` works.
+4. Prometheus Targets shows the collector as `UP`.
+5. Prometheus Rules shows the five intended rules.
+6. Grafana dashboard panels display current data.
+
+## 11.12 Port-forward reminders
+
+Port-forward processes do not survive a Windows restart and must be started again. Keep each port-forward running in its own PowerShell window while using that service.
+
+| Service | Command | Browser URL |
+|---|---|---|
+| Collector | `kubectl port-forward -n monitoring svc/node-health-collector 8082:8081` | `http://localhost:8082/metrics` |
+| Prometheus | `kubectl port-forward -n monitoring svc/prometheus-server 9090:80` | `http://localhost:9090` |
+| Grafana | `kubectl port-forward -n monitoring svc/grafana 3000:80` | `http://localhost:3000` |
+| Alertmanager | `kubectl port-forward -n monitoring svc/prometheus-alertmanager 9093:9093` | `http://localhost:9093` |
+
+Jenkins uses local port `8080`; this monitoring setup does not require that port.
+
+## 11.13 If the cluster exists but monitoring Pods do not recover
+
+Do not immediately reinstall the Helm charts or recreate the cluster. First collect diagnostic output:
+
+```powershell
+kubectl get nodes
+kubectl get pods -n monitoring -o wide
+kubectl get events -n monitoring --sort-by=.lastTimestamp
+kubectl get deployments,statefulsets,services -n monitoring
+helm list -n monitoring
+```
+
+Use the Pod's `describe` output and logs to identify the cause. Preserve the existing cluster and Helm values while troubleshooting.
+
+### One-minute restart checklist
+
+- [ ] Docker Desktop engine is running.
+- [ ] Existing `shop-nest` Kind cluster is present.
+- [ ] kubectl context is `kind-shop-nest`.
+- [ ] All three nodes are `Ready`.
+- [ ] Metrics Server is available; `kubectl top nodes` works.
+- [ ] Monitoring Pods are Ready.
+- [ ] Collector target is `UP` in Prometheus.
+- [ ] Prometheus rules are loaded.
+- [ ] Grafana dashboard displays data.
+- [ ] Port-forwards are running for the UIs being used.

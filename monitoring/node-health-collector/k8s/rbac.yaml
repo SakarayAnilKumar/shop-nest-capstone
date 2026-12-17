@@ -1,3 +1,4 @@
+# sprint3 adds delete permission for pods to allow the node-health-collector to delete unhealthy pods for recovery.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -18,9 +19,23 @@ rules:
   - get
   - list
 
+# Delete eligible unhealthy pods for recovery
+- apiGroups: [ "" ]
+  resources:
+  - pods
+  verbs:
+  - delete
+
+# Read Kubernetes events for diagnostics
+- apiGroups: [ "" ]
+  resources:
+  - events
+  verbs:
+  - get
+  - list
+
 # Read CPU and memory metrics
-- apiGroups:
-  - metrics.k8s.io
+- apiGroups: [ "metrics.k8s.io" ]
   resources:
   - nodes
   - pods
@@ -40,3 +55,48 @@ roleRef:
   kind: ClusterRole
   name: node-health-collector
   apiGroup: rbac.authorization.k8s.io
+
+# sprint1 and 2 just get and list permissions for nodes and pods, and metrics.k8s.io for nodes and pods. 
+# This is enough to get the node health metrics from the cluster.
+# apiVersion: v1
+# kind: ServiceAccount
+# metadata:
+#   name: node-health-collector
+#   namespace: monitoring
+# ---
+# apiVersion: rbac.authorization.k8s.io/v1
+# kind: ClusterRole
+# metadata:
+#   name: node-health-collector
+# rules:
+# # Read Kubernetes nodes and pods
+# - apiGroups: [ "" ]
+#   resources:
+#   - nodes
+#   - pods
+#   verbs:
+#   - get
+#   - list
+
+# # Read CPU and memory metrics
+# - apiGroups:
+#   - metrics.k8s.io
+#   resources:
+#   - nodes
+#   - pods
+#   verbs:
+#   - get
+#   - list
+# ---
+# apiVersion: rbac.authorization.k8s.io/v1
+# kind: ClusterRoleBinding
+# metadata:
+#   name: node-health-collector
+# subjects:
+# - kind: ServiceAccount
+#   name: node-health-collector
+#   namespace: monitoring
+# roleRef:
+#   kind: ClusterRole
+#   name: node-health-collector
+#   apiGroup: rbac.authorization.k8s.io

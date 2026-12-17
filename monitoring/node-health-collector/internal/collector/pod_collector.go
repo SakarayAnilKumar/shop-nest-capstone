@@ -35,6 +35,16 @@ type PodReport struct {
 	Ready             bool
 	Phase             string
 	MetricsAvailable  bool
+
+	// Sprint 3: Pod health and recovery information
+	Unhealthy         bool
+	UnhealthyReasons  []string
+	RestartCount      int32
+	OwnerKind         string
+	OwnerName         string
+	RecoveryCandidate bool
+
+	UID string
 }
 
 // PodCollector collects and processes Kubernetes pod information.
@@ -148,6 +158,7 @@ func processPod(
 
 		CPUHealth:    HealthNA,
 		MemoryHealth: HealthNA,
+		UID:          string(pod.UID),
 	}
 	report.Phase = string(pod.Status.Phase)
 	if report.Phase == "" {
@@ -162,6 +173,12 @@ func processPod(
 		}
 	}
 
+	report.Unhealthy,
+		report.UnhealthyReasons,
+		report.RestartCount,
+		report.OwnerKind,
+		report.OwnerName,
+		report.RecoveryCandidate = inspectPodHealth(pod)
 	// Aggregate requests and limits across regular containers.
 	for _, container := range pod.Spec.Containers {
 

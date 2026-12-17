@@ -31,6 +31,12 @@ func main() {
 	podCollector := collector.NewPodCollector(clients)
 	metricsExporter := exporter.New()
 
+	recoveryManager := collector.NewRecoveryManager(
+		clients,
+		"shopnest",
+		2*time.Minute,
+	)
+
 	// Step 3: Expose Prometheus metrics.
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", promhttp.HandlerFor(
@@ -66,6 +72,22 @@ func main() {
 			if podErr != nil {
 				log.Printf("Pod collection failed: %v", podErr)
 			} else {
+				for _, report := range podReports {
+					if report.Unhealthy {
+						log.Printf(
+							"Unhealthy Pod detected: namespace=%s pod=%s reasons=%v restarts=%d owner=%s/%s recovery_candidate=%t",
+							report.Namespace,
+							report.Name,
+							report.UnhealthyReasons,
+							report.RestartCount,
+							report.OwnerKind,
+							report.OwnerName,
+							report.RecoveryCandidate,
+						)
+					}
+				}
+				// Sprint 3: Attempt safe recovery of eligible unhealthy Pods.
+				recoveryManager.Recover(ctx, podReports)
 				metricsExporter.Update(nodeReports, podReports)
 
 				log.Printf(

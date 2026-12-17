@@ -12,8 +12,8 @@ import (
 
 // Clients holds Kubernetes API clients.
 type Clients struct {
-	Core    *k8s.Clientset
-	Metrics *metricsclient.Clientset
+	Core    k8s.Interface
+	Metrics metricsclient.Interface
 }
 
 // NewClients initializes Kubernetes and Metrics API clients.
